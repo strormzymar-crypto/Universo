@@ -1,0 +1,55 @@
+name: Render
+on: workflow_dispatch
+jobs:
+  parte:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Preparar
+        run: |
+          unzip -q universo_github.zip
+          sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
+          pip install -q -r requirements.txt
+          gcc -O3 -march=native -ffp-contract=off -fno-math-errno -shared -fPIC -include stdlib.h blockyphone/fast.c -o blockyphone/_kern.so -lm
+      - name: Renderizar
+        run: python parte.py ${{ matrix.n }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parte-${{ matrix.n }}
+          path: proyecto/chunks/seg_*
+          retention-days: 3
+  unir:
+    needs: parte
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Preparar
+        run: |
+          unzip -q universo_github.zip
+          sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
+          pip install -q -r requirements.txt
+          python -c "from blockyphone import render; render._sync('proyecto', 'final')"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parte-*
+          path: proyecto/chunks
+          merge-multiple: true
+      - name: Unir video y audio
+        run: |
+          FF=$(python -c "import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())")
+          "$FF" -v error -i proyecto/voice.flac proyecto/voice.wav
+          python parte.py unir
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-final
+          path: proyecto/final.mp4
