@@ -1,0 +1,80 @@
+name: Render video Infierno
+
+on:
+  workflow_dispatch:
+    inputs:
+      voz:
+        description: "Voz neural (español)"
+        type: choice
+        default: es-MX-JorgeNeural
+        options: [es-MX-JorgeNeural, es-US-AlonsoNeural, es-PE-AlexNeural, es-CO-GonzaloNeural, es-ES-AlvaroNeural]
+
+env:
+  PARTES: 20
+
+jobs:
+  audio:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -oq "$(ls infierno*.zip | head -n1)"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: python src/audio.py
+        env:
+          VOZ: ${{ inputs.voz }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio
+          path: |
+            salida/mix.wav
+            salida/timeline.json
+
+  render:
+    needs: audio
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -oq "$(ls infierno*.zip | head -n1)"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 libfontconfig1
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with: { name: audio, path: salida }
+      - run: python src/video.py revisar
+      - run: python src/video.py render --parte ${{ matrix.parte }} --partes $PARTES
+        env:
+          OMP_NUM_THREADS: "1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parte-${{ matrix.parte }}
+          path: salida/partes/
+          compression-level: 0
+
+  unir:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -oq "$(ls infierno*.zip | head -n1)"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 libfontconfig1
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with: { name: audio, path: salida }
+      - uses: actions/download-artifact@v4
+        with: { pattern: parte-*, path: salida/partes, merge-multiple: true }
+      - run: python src/video.py unir
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-final
+          path: salida/final.mp4
+          compression-level: 0
