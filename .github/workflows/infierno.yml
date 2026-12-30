@@ -1,4 +1,4 @@
-name: Render video infierno
+name: Render video Infierno
 
 on:
   workflow_dispatch:
